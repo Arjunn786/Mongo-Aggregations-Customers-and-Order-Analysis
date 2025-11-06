@@ -1,0 +1,256 @@
+// MongoDB Aggregation Queries - Customers and Order Analysis
+
+// First, insert the datasets into MongoDB collections:
+
+// Insert customers data
+db.customers.insertMany([
+  { "_id": "C1001", "name": "Alice", "city": "New York" },
+  { "_id": "C1002", "name": "Bob", "city": "Los Angeles" },
+  { "_id": "C1003", "name": "Charlie", "city": "Chicago" },
+  { "_id": "C1004", "name": "David", "city": "Houston" },
+  { "_id": "C1005", "name": "Eve", "city": "Seattle" }
+]);
+
+// Insert orders data
+db.orders.insertMany([
+  { "_id": 1, "customerId": "C1001", "amount": 500, "product": "Laptop" },
+  { "_id": 2, "customerId": "C1002", "amount": 1200, "product": "Phone" },
+  { "_id": 3, "customerId": "C1001", "amount": 300, "product": "Headphones" },
+  { "_id": 4, "customerId": "C1003", "amount": 700, "product": "Monitor" },
+  { "_id": 5, "customerId": "C1004", "amount": 400, "product": "Keyboard" },
+  { "_id": 6, "customerId": "C1002", "amount": 800, "product": "Tablet" },
+  { "_id": 7, "customerId": "C1005", "amount": 900, "product": "Smartwatch" }
+]);
+
+// ============================================================================
+// AGGREGATION QUERIES
+// ============================================================================
+
+// Query 1: Find the total amount spent by each customer
+db.orders.aggregate([
+  {
+    $group: {
+      _id: "$customerId",
+      totalAmount: { $sum: "$amount" }
+    }
+  },
+  {
+    $lookup: {
+      from: "customers",
+      localField: "_id",
+      foreignField: "_id",
+      as: "customerInfo"
+    }
+  },
+  {
+    $unwind: "$customerInfo"
+  },
+  {
+    $project: {
+      _id: 1,
+      customerName: "$customerInfo.name",
+      totalAmount: 1
+    }
+  },
+  {
+    $sort: { totalAmount: -1 }
+  }
+]);
+
+// Query 2: Retrieve order details along with corresponding customer information
+db.orders.aggregate([
+  {
+    $lookup: {
+      from: "customers",
+      localField: "customerId",
+      foreignField: "_id",
+      as: "customerDetails"
+    }
+  },
+  {
+    $unwind: "$customerDetails"
+  },
+  {
+    $project: {
+      _id: 1,
+      amount: 1,
+      product: 1,
+      customerId: 1,
+      customerName: "$customerDetails.name",
+      customerCity: "$customerDetails.city"
+    }
+  }
+]);
+
+// Query 3: Find orders where the amount is greater than Rs. 500
+db.orders.aggregate([
+  {
+    $match: {
+      amount: { $gt: 500 }
+    }
+  },
+  {
+    $lookup: {
+      from: "customers",
+      localField: "customerId",
+      foreignField: "_id",
+      as: "customerDetails"
+    }
+  },
+  {
+    $unwind: "$customerDetails"
+  },
+  {
+    $project: {
+      _id: 1,
+      amount: 1,
+      product: 1,
+      customerId: 1,
+      customerName: "$customerDetails.name",
+      customerCity: "$customerDetails.city"
+    }
+  },
+  {
+    $sort: { amount: -1 }
+  }
+]);
+
+// Query 4: Calculate the average order amount per customer
+db.orders.aggregate([
+  {
+    $group: {
+      _id: "$customerId",
+      averageAmount: { $avg: "$amount" },
+      totalOrders: { $sum: 1 }
+    }
+  },
+  {
+    $lookup: {
+      from: "customers",
+      localField: "_id",
+      foreignField: "_id",
+      as: "customerInfo"
+    }
+  },
+  {
+    $unwind: "$customerInfo"
+  },
+  {
+    $project: {
+      _id: 1,
+      customerName: "$customerInfo.name",
+      averageAmount: { $round: ["$averageAmount", 2] },
+      totalOrders: 1
+    }
+  },
+  {
+    $sort: { averageAmount: -1 }
+  }
+]);
+
+// Query 5: Retrieve all orders with customer details, ensuring each order has an associated customer record
+db.orders.aggregate([
+  {
+    $lookup: {
+      from: "customers",
+      localField: "customerId",
+      foreignField: "_id",
+      as: "customerDetails"
+    }
+  },
+  {
+    $match: {
+      "customerDetails": { $ne: [] }
+    }
+  },
+  {
+    $unwind: "$customerDetails"
+  },
+  {
+    $project: {
+      orderId: "$_id",
+      customerId: 1,
+      amount: 1,
+      product: 1,
+      customerName: "$customerDetails.name",
+      customerCity: "$customerDetails.city"
+    }
+  },
+  {
+    $sort: { orderId: 1 }
+  }
+]);
+
+// ============================================================================
+// ADDITIONAL USEFUL QUERIES
+// ============================================================================
+
+// Bonus Query 1: Top customers by total spending
+db.orders.aggregate([
+  {
+    $group: {
+      _id: "$customerId",
+      totalSpent: { $sum: "$amount" },
+      orderCount: { $sum: 1 }
+    }
+  },
+  {
+    $lookup: {
+      from: "customers",
+      localField: "_id",
+      foreignField: "_id",
+      as: "customer"
+    }
+  },
+  {
+    $unwind: "$customer"
+  },
+  {
+    $project: {
+      customerName: "$customer.name",
+      city: "$customer.city",
+      totalSpent: 1,
+      orderCount: 1
+    }
+  },
+  {
+    $sort: { totalSpent: -1 }
+  },
+  {
+    $limit: 3
+  }
+]);
+
+// Bonus Query 2: City-wise order analysis
+db.orders.aggregate([
+  {
+    $lookup: {
+      from: "customers",
+      localField: "customerId",
+      foreignField: "_id",
+      as: "customer"
+    }
+  },
+  {
+    $unwind: "$customer"
+  },
+  {
+    $group: {
+      _id: "$customer.city",
+      totalOrders: { $sum: 1 },
+      totalRevenue: { $sum: "$amount" },
+      averageOrderValue: { $avg: "$amount" }
+    }
+  },
+  {
+    $project: {
+      city: "$_id",
+      totalOrders: 1,
+      totalRevenue: 1,
+      averageOrderValue: { $round: ["$averageOrderValue", 2] }
+    }
+  },
+  {
+    $sort: { totalRevenue: -1 }
+  }
+]);
